@@ -27,7 +27,8 @@
       align-items: center;
       backdrop-filter: blur(4px);
     }
-    .header-title { font-size: 16px; font-weight: 800; color: #2c3e50; }
+    .header-title { font-size: 15px; font-weight: 800; color: #2c3e50; display: flex; align-items: center; gap: 6px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #27ae60; display: inline-block; }
     .header-actions { display: flex; gap: 6px; }
 
     .btn-tool {
@@ -42,6 +43,11 @@
     }
     .btn-tool.kmz { background: #27ae60; }
     .btn-tool.share { background: #8e44ad; }
+
+    /* Control de capas personalizado arriba a la derecha */
+    .leaflet-top.leaflet-right {
+      top: 65px; /* Para no colisionar con el header */
+    }
 
     /* Botones Flotantes GPS y Add */
     .btn-float {
@@ -93,9 +99,9 @@
 </head>
 <body>
 
-  <!-- Encabezado con título y exportación -->
+  <!-- Encabezado -->
   <div class="header-bar">
-    <div class="header-title">🦇 Madrigueras Valencia</div>
+    <div class="header-title"><span class="status-dot"></span> Madrigueras Valencia</div>
     <div class="header-actions">
       <button class="btn-tool" onclick="exportKML()">KML</button>
       <button class="btn-tool kmz" onclick="exportKMZ()">KMZ</button>
@@ -131,37 +137,102 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 
-  <script>
-    // 1. Inicializar Mapa
-    const map = L.map('map').setView([39.4699, -0.3763], 12); // Valencia centro
-    const markersGroup = L.layerGroup().addTo(map);
-    
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '© OpenStreetMap'
-    }).addTo(map);
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
 
-    let markers = JSON.parse(localStorage.getItem('madrigueras_valencia') || '[]');
+  <script>
+    // 1. CONFIGURACIÓN DE FIREBASE (REEMPLAZA CON TUS CLAVES REALES)
+    const firebaseConfig = {
+      apiKey: "AIzaSyBTTuQEe1sgliQ7dip_fBjA4aCI0yXmpbo",
+
+  authDomain: "prueba-97dfa.firebaseapp.com",
+
+  projectId: "prueba-97dfa",
+
+  storageBucket: "prueba-97dfa.firebasestorage.app",
+
+  messagingSenderId: "1026465426770",
+
+  appId: "1:1026465426770:web:ed38605a636a377f505e8b"
+    };
+
+    // Inicializar Firebase
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    const markersCollection = db.collection("madrigueras");
+
+    // 2. CONFIGURACIÓN DE CAPAS DE MAPA (GOOGLE MAPS Y SATÉLITE)
+    const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© OpenStreetMap'
+    });
+
+    const googleStreets = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+      maxZoom: 20,
+      subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+      attribution: '© Google Maps'
+    });
+
+    const googleSatellite = L.tileLayer('https://{s}.google.com/vt/lyrs=s,h&x={x}&y={y}&z={z}', {
+      maxZoom: 20,
+      subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+      attribution: '© Google Maps Satélite'
+    });
+
+    // Inicializar mapa con Google Maps Satélite por defecto
+    const map = L.map('map', {
+      center: [39.4699, -0.3763],
+      zoom: 12,
+      layers: [googleSatellite]
+    });
+
+    // Añadir el selector de capas arriba a la derecha
+    const baseMaps = {
+      "Google Satélite 🛰️": googleSatellite,
+      "Google Maps 🗺️": googleStreets,
+      "OpenStreetMap 🌐": osmLayer
+    };
+    L.control.layers(baseMaps, null, { position: 'topright' }).addTo(map);
+
+    const markersGroup = L.layerGroup().addTo(map);
+
+    let markers = [];
     let currentLatLng = null;
 
-    // Cargar marcadores guardados
-    renderMarkers();
-
-    function renderMarkers() {
+    // 3. SINCRONIZACIÓN EN TIEMPO REAL CON FIREBASE
+    markersCollection.onSnapshot(snapshot => {
       markersGroup.clearLayers();
-      markers.forEach((m, index) => {
-        const marker = L.marker([m.lat, m.lng]);
-        let popupHtml = `<strong>ID: ${m.name}</strong>`;
-        if (m.img) {
-          popupHtml += `<br><img src="${m.img}" class="popup-img">`;
-        }
-        popupHtml += `<br><button class="btn-delete" onclick="deleteMarker(${index})">🗑️ Eliminar</button>`;
-        
-        marker.bindPopup(popupHtml);
-        markersGroup.addLayer(marker);
+      markers = [];
+      
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        data.id = doc.id;
+        markers.push(data);
+        renderMarker(data);
       });
+    }, err => {
+      console.error("Error al sincronizar con Firebase:", err);
+      alert("Error de conexión con Firebase. Revisa las reglas de seguridad.");
+    });
+
+    function renderMarker(m) {
+      const marker = L.marker([m.lat, m.lng]);
+      let popupHtml = `<strong>ID: ${escapeHtml(m.name)}</strong>`;
+      if (m.img) {
+        popupHtml += `<br><img src="${m.img}" class="popup-img">`;
+      }
+      popupHtml += `<br><button class="btn-delete" onclick="deleteMarker('${m.id}')">🗑️ Eliminar</button>`;
+      
+      marker.bindPopup(popupHtml);
+      markersGroup.addLayer(marker);
     }
 
-    // 2. Geolocalización GPS
+    function escapeHtml(text) {
+      if (!text) return '';
+      return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // 4. Geolocalización GPS
     document.getElementById('btn-locate').addEventListener('click', () => {
       if ('geolocation' in navigator) {
         navigator.geolocation.getCurrentPosition(p => {
@@ -171,7 +242,7 @@
       }
     });
 
-    // 3. Crear Punto
+    // 5. Crear Punto
     map.on('click', e => openModal(e.latlng));
     document.getElementById('btn-add').addEventListener('click', () => openModal(map.getCenter()));
 
@@ -186,42 +257,77 @@
       document.getElementById('modal').style.display = 'none';
     }
 
-    function saveMarker() {
+    function compressImage(file, callback) {
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        const img = new Image();
+        img.onload = function () {
+          const canvas = document.createElement('canvas');
+          let width = img.width;
+          let height = img.height;
+          const max_size = 800;
+
+          if (width > height) {
+            if (width > max_size) {
+              height *= max_size / width;
+              width = max_size;
+            }
+          } else {
+            if (height > max_size) {
+              width *= max_size / height;
+              height = max_size;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          callback(canvas.toDataURL('image/jpeg', 0.7));
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function saveMarker() {
       const name = document.getElementById('marker-id').value;
       const imgInput = document.getElementById('marker-img');
 
       if (!name) { alert("Ingresa un Nombre o ID."); return; }
 
       if (imgInput.files && imgInput.files[0]) {
-        const reader = new FileReader();
-        reader.onload = function (e) {
-          addAndSave(name, e.target.result);
-        };
-        reader.readAsDataURL(imgInput.files[0]);
+        compressImage(imgInput.files[0], async function(base64Image) {
+          await uploadToFirebase(name, base64Image);
+        });
       } else {
-        addAndSave(name, null);
+        await uploadToFirebase(name, null);
       }
     }
 
-    function addAndSave(name, imgData) {
-      markers.push({
-        name: name,
-        lat: currentLatLng.lat,
-        lng: currentLatLng.lng,
-        img: imgData
-      });
-      localStorage.setItem('madrigueras_valencia', JSON.stringify(markers));
-      renderMarkers();
-      closeModal();
+    async function uploadToFirebase(name, imgData) {
+      try {
+        await markersCollection.add({
+          name: name,
+          lat: currentLatLng.lat,
+          lng: currentLatLng.lng,
+          img: imgData,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        closeModal();
+      } catch (err) {
+        alert("Error al guardar en Firebase: " + err.message);
+      }
     }
 
-    function deleteMarker(index) {
-      markers.splice(index, 1);
-      localStorage.setItem('madrigueras_valencia', JSON.stringify(markers));
-      renderMarkers();
+    async function deleteMarker(id) {
+      try {
+        await markersCollection.doc(id).delete();
+      } catch (err) {
+        alert("Error al eliminar: " + err.message);
+      }
     }
 
-    // 4. Exportaciones (KML / KMZ con fotos)
+    // 6. Exportaciones (KML / KMZ con fotos)
     function exportKML() {
       if (markers.length === 0) return alert("No hay madrigueras guardadas.");
       let kml = generateKML(false);
@@ -234,7 +340,6 @@
       let kml = generateKML(true);
       zip.file("doc.kml", kml);
 
-      // Adjuntar imágenes dentro de la carpeta del KMZ
       markers.forEach((m, i) => {
         if (m.img) {
           const base64Data = m.img.split(',')[1];
@@ -250,7 +355,7 @@
     function generateKML(isKMZ) {
       let placemarks = markers.map((m, i) => `
     <Placemark>
-      <name>${m.name}</name>
+      <name>${escapeHtml(m.name)}</name>
       <description><![CDATA[${m.img ? `<img src="${isKMZ ? `files/foto_${i}.jpg` : m.img}" width="300"/>` : ''}]]></description>
       <Point><coordinates>${m.lng},${m.lat},0</coordinates></Point>
     </Placemark>`).join('');
@@ -266,7 +371,7 @@
       a.click();
     }
 
-    // 5. Compartir usando el menú nativo del móvil
+    // 7. Compartir menú nativo del móvil
     async function shareData() {
       if (markers.length === 0) return alert("No hay datos para compartir.");
       const zip = new JSZip();
@@ -285,7 +390,7 @@
           text: 'Capa GIS de Madrigueras Valencia'
         });
       } else {
-        exportKMZ(); // Si la función compartir no está soportada, descarga el archivo directamente.
+        exportKMZ();
       }
     }
   </script>
